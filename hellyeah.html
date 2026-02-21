@@ -1,0 +1,500 @@
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Stellaris - 3D Space Exploration</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;600;700&display=swap" rel="stylesheet">
+    
+    <!-- Tailwind Configuration -->
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Space Grotesk"', 'sans-serif'],
+                    },
+                    colors: {
+                        'space-dark': '#030514',
+                        'neon-blue': '#00f3ff',
+                        'neon-purple': '#bc13fe',
+                        'neon-pink': '#ff007f',
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #030514; /* Fallback */
+            color: #ffffff;
+            user-select: none;
+        }
+
+        #canvas-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+        }
+
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 10;
+            pointer-events: none; /* Let clicks pass through to canvas */
+        }
+
+        /* Glassmorphism utility */
+        .glass {
+            background: rgba(10, 15, 30, 0.4);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            box-shadow: 0 4px 30px rgba(0, 0, 0, 0.5);
+        }
+
+        /* Animations */
+        @keyframes float {
+            0% { transform: translateY(0px); }
+            50% { transform: translateY(-15px); }
+            100% { transform: translateY(0px); }
+        }
+
+        @keyframes pulse-glow {
+            0% { text-shadow: 0 0 10px rgba(0, 243, 255, 0.5); }
+            50% { text-shadow: 0 0 25px rgba(0, 243, 255, 0.8), 0 0 5px rgba(0, 243, 255, 1); }
+            100% { text-shadow: 0 0 10px rgba(0, 243, 255, 0.5); }
+        }
+
+        .animate-float { animation: float 8s ease-in-out infinite; }
+        .text-glow { animation: pulse-glow 3s infinite; }
+        
+        .pointer-auto { pointer-events: auto; }
+
+        /* Custom Scrollbar for inner elements if needed */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: rgba(0, 243, 255, 0.3); border-radius: 10px; }
+        ::-webkit-scrollbar-thumb:hover { background: rgba(0, 243, 255, 0.6); }
+    </style>
+
+    <!-- Import Map for Three.js -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+</head>
+<body class="antialiased selection:bg-neon-purple selection:text-white">
+
+    <!-- 3D Canvas Container -->
+    <div id="canvas-container"></div>
+
+    <!-- UI Overlay -->
+    <div id="ui-layer" class="flex flex-col justify-between p-6 md:p-10 h-full">
+        
+        <!-- Header -->
+        <header class="flex justify-between items-start">
+            <div class="animate-float">
+                <h1 class="text-5xl md:text-7xl font-bold tracking-tighter text-transparent bg-clip-text bg-gradient-to-br from-neon-blue via-white to-neon-purple text-glow">
+                    STELLARIS
+                </h1>
+                <p class="text-neon-blue text-xs md:text-sm tracking-[0.4em] uppercase mt-2 opacity-80 font-semibold">
+                    Sector <span class="text-neon-pink">X-79</span>
+                </p>
+            </div>
+            
+            <div class="glass rounded-full px-4 py-2 flex items-center gap-3 hidden md:flex pointer-auto hover:bg-white/5 transition-colors cursor-pointer" onclick="resetCamera()">
+                <div class="w-2 h-2 rounded-full bg-neon-blue animate-pulse"></div>
+                <span class="text-xs uppercase tracking-widest text-gray-300">Recenter View</span>
+            </div>
+        </header>
+
+        <!-- Middle Section (Target Info) -->
+        <div class="flex-grow flex items-center justify-end">
+            <div class="glass rounded-xl p-6 max-w-sm pointer-auto transform transition-all duration-500 hover:scale-105 border-l-2 border-l-neon-purple hidden md:block group">
+                <h3 class="text-neon-purple text-xs font-bold tracking-widest uppercase mb-4 border-b border-white/10 pb-2">Celestial Telemetry</h3>
+                
+                <div class="space-y-3">
+                    <div class="flex justify-between items-center">
+                        <span class="text-gray-400 text-sm">System Age</span>
+                        <span class="text-white font-mono text-sm">4.6B YRS</span>
+                    </div>
+                    <div class="flex justify-between items-center">
+                        <span class="text-gray-400 text-sm">Central Mass</span>
+                        <span class="text-neon-blue font-mono text-sm">Hyper-Giant</span>
+                    </div>
+                    <div class="flex justify-between items-center">
+                        <span class="text-gray-400 text-sm">Anomalies</span>
+                        <span class="text-neon-pink font-mono text-sm animate-pulse">Detecting...</span>
+                    </div>
+                </div>
+
+                <div class="mt-6 pt-4 border-t border-white/10">
+                    <div class="w-full bg-gray-800 rounded-full h-1.5 mb-1 overflow-hidden">
+                        <div class="bg-gradient-to-r from-neon-blue to-neon-purple h-1.5 rounded-full w-3/4 group-hover:w-full transition-all duration-1000 ease-out"></div>
+                    </div>
+                    <p class="text-[10px] text-right text-gray-500 uppercase tracking-wider">Scan Progress</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Footer / Controls Info -->
+        <footer class="flex flex-col md:flex-row justify-between items-end md:items-center gap-4">
+            <div class="glass px-5 py-3 rounded-lg flex gap-6 pointer-auto">
+                <div class="flex flex-col">
+                    <span class="text-[10px] text-gray-400 uppercase tracking-widest mb-1">Rotate</span>
+                    <span class="text-sm font-semibold flex items-center gap-2">
+                        <svg class="w-4 h-4 text-neon-blue" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 15l-2 5L9 9l11 4-5 2zm0 0l5 5M7.188 2.239l.777 2.897M5.136 7.965l-2.898-.777M13.95 4.05l-2.122 2.122m-5.657 5.656l-2.12 2.122"></path></svg>
+                        Left Click / Drag
+                    </span>
+                </div>
+                <div class="w-px bg-white/10"></div>
+                <div class="flex flex-col">
+                    <span class="text-[10px] text-gray-400 uppercase tracking-widest mb-1">Zoom</span>
+                    <span class="text-sm font-semibold flex items-center gap-2">
+                        <svg class="w-4 h-4 text-neon-purple" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"></path></svg>
+                        Scroll Wheel
+                    </span>
+                </div>
+            </div>
+
+            <div class="text-right">
+                <p class="text-[10px] text-gray-500 uppercase tracking-widest">Engine Status</p>
+                <p class="text-sm font-mono text-green-400 font-bold">ONLINE <span class="animate-pulse">_</span></p>
+            </div>
+        </footer>
+    </div>
+
+    <!-- Application Logic -->
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+        import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+        import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+        import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+        import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+        // --- Core Setup ---
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.fog = new THREE.FogExp2(0x030514, 0.002); // Deep space fog
+
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 2000);
+        camera.position.set(0, 40, 120);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2)); // Optimize for high DPI
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.toneMapping = THREE.ReinhardToneMapping;
+        renderer.toneMappingExposure = 1.2;
+        container.appendChild(renderer.domElement);
+
+        // --- Post-Processing (Bloom for neon effect) ---
+        const renderScene = new RenderPass(scene, camera);
+        
+        // Resolution, strength, radius, threshold
+        const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 1.5, 0.4, 0.1);
+        bloomPass.strength = 1.8;
+        bloomPass.radius = 0.5;
+        bloomPass.threshold = 0.2;
+
+        const outputPass = new OutputPass();
+
+        const composer = new EffectComposer(renderer);
+        composer.addPass(renderScene);
+        composer.addPass(bloomPass);
+        composer.addPass(outputPass);
+
+        // --- Controls ---
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+        controls.maxDistance = 500;
+        controls.minDistance = 20;
+        controls.autoRotate = true;
+        controls.autoRotateSpeed = 0.5;
+
+        // Make reset function global for UI button
+        window.resetCamera = () => {
+            controls.reset();
+            camera.position.set(0, 40, 120);
+        };
+
+        // --- Lighting ---
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.05);
+        scene.add(ambientLight);
+
+        // Central Star Light
+        const starLight = new THREE.PointLight(0x00f3ff, 1000, 500);
+        scene.add(starLight);
+
+        // --- Scene Objects ---
+        const objectsToUpdate = [];
+
+        // 1. Starfield (Background)
+        function createStarfield() {
+            const starsGeometry = new THREE.BufferGeometry();
+            const count = 8000;
+            const positions = new Float32Array(count * 3);
+            const colors = new Float32Array(count * 3);
+            const color = new THREE.Color();
+
+            for(let i = 0; i < count; i++) {
+                // Spherical distribution
+                const r = 300 + Math.random() * 700;
+                const theta = 2 * Math.PI * Math.random();
+                const phi = Math.acos(2 * Math.random() - 1);
+                
+                const x = r * Math.sin(phi) * Math.cos(theta);
+                const y = r * Math.sin(phi) * Math.sin(theta);
+                const z = r * Math.cos(phi);
+
+                positions[i*3] = x;
+                positions[i*3+1] = y;
+                positions[i*3+2] = z;
+
+                // Color variation (blues, purples, pinks)
+                const palette = [0xffffff, 0x00f3ff, 0xbc13fe, 0xff007f, 0x111111];
+                color.setHex(palette[Math.floor(Math.random() * palette.length)]);
+                
+                colors[i*3] = color.r;
+                colors[i*3+1] = color.g;
+                colors[i*3+2] = color.b;
+            }
+
+            starsGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            starsGeometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+            const starsMaterial = new THREE.PointsMaterial({
+                size: 1.5,
+                vertexColors: true,
+                transparent: true,
+                opacity: 0.8,
+                sizeAttenuation: true
+            });
+
+            const starField = new THREE.Points(starsGeometry, starsMaterial);
+            scene.add(starField);
+            
+            // Slowly rotate background
+            objectsToUpdate.push({
+                obj: starField,
+                update: (time) => {
+                    starField.rotation.y = time * 0.02;
+                    starField.rotation.x = time * 0.01;
+                }
+            });
+        }
+        createStarfield();
+
+        // 2. Central Hyper-Giant (Sun)
+        function createCentralStar() {
+            const starGroup = new THREE.Group();
+
+            // Core
+            const coreGeometry = new THREE.IcosahedronGeometry(12, 2);
+            const coreMaterial = new THREE.MeshBasicMaterial({ 
+                color: 0x00f3ff, 
+                wireframe: true,
+                transparent: true,
+                opacity: 0.8
+            });
+            const core = new THREE.Mesh(coreGeometry, coreMaterial);
+            starGroup.add(core);
+
+            // Glow Sphere
+            const glowGeometry = new THREE.SphereGeometry(11, 32, 32);
+            const glowMaterial = new THREE.MeshBasicMaterial({
+                color: 0x00aaff,
+                transparent: true,
+                opacity: 0.3
+            });
+            const glow = new THREE.Mesh(glowGeometry, glowMaterial);
+            starGroup.add(glow);
+
+            scene.add(starGroup);
+
+            objectsToUpdate.push({
+                obj: starGroup,
+                update: (time) => {
+                    core.rotation.y = time * 0.2;
+                    core.rotation.x = time * 0.1;
+                    
+                    // Pulsating effect
+                    const scale = 1 + Math.sin(time * 2) * 0.05;
+                    starGroup.scale.set(scale, scale, scale);
+                    starLight.intensity = 1000 + Math.sin(time * 2) * 200;
+                }
+            });
+        }
+        createCentralStar();
+
+        // 3. Planet Generator
+        function createPlanet(params) {
+            const { radius, distance, speed, color, emissive, hasRings, wireframe, orbitTilt } = params;
+
+            // Pivot for orbit calculation
+            const pivot = new THREE.Group();
+            pivot.rotation.x = orbitTilt || 0; // Tilt the orbital plane slightly
+            scene.add(pivot);
+
+            // Orbit path line
+            const pathGeometry = new THREE.BufferGeometry();
+            const pathPoints = [];
+            for (let i = 0; i <= 64; i++) {
+                const angle = (i / 64) * Math.PI * 2;
+                pathPoints.push(new THREE.Vector3(Math.cos(angle) * distance, 0, Math.sin(angle) * distance));
+            }
+            pathGeometry.setFromPoints(pathPoints);
+            const pathMaterial = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.1 });
+            const orbitPath = new THREE.Line(pathGeometry, pathMaterial);
+            pivot.add(orbitPath); // Add path to pivot so it tilts too
+
+            // The Planet itself
+            const planetGroup = new THREE.Group();
+            planetGroup.position.x = distance;
+            pivot.add(planetGroup);
+
+            const geo = new THREE.SphereGeometry(radius, 32, 32);
+            
+            // Create a complex material look
+            const mat = new THREE.MeshStandardMaterial({ 
+                color: color,
+                emissive: emissive || 0x000000,
+                emissiveIntensity: 0.5,
+                roughness: 0.7,
+                metalness: 0.3
+            });
+            
+            const mesh = new THREE.Mesh(geo, mat);
+            planetGroup.add(mesh);
+
+            // Optional structural wireframe overlay
+            if (wireframe) {
+                const wireGeo = new THREE.IcosahedronGeometry(radius * 1.05, 1);
+                const wireMat = new THREE.MeshBasicMaterial({ color: color, wireframe: true, transparent: true, opacity: 0.3 });
+                const wireMesh = new THREE.Mesh(wireGeo, wireMat);
+                planetGroup.add(wireMesh);
+            }
+
+            // Optional Rings
+            if (hasRings) {
+                const ringGeo = new THREE.TorusGeometry(radius * 1.8, 0.2, 2, 64);
+                const ringMat = new THREE.MeshBasicMaterial({ color: emissive || color, transparent: true, opacity: 0.6 });
+                const ring = new THREE.Mesh(ringGeo, ringMat);
+                ring.rotation.x = Math.PI / 2 + 0.2; // Tilt ring
+                planetGroup.add(ring);
+                
+                // Outer subtle ring
+                const outerRingGeo = new THREE.TorusGeometry(radius * 2.2, 0.05, 2, 64);
+                const outerRingMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.2 });
+                const outerRing = new THREE.Mesh(outerRingGeo, outerRingMat);
+                outerRing.rotation.x = Math.PI / 2 + 0.2;
+                planetGroup.add(outerRing);
+            }
+
+            // Animation logic for this specific planet
+            const randomOffset = Math.random() * Math.PI * 2; // Random starting position
+            pivot.rotation.y = randomOffset;
+
+            objectsToUpdate.push({
+                update: (time) => {
+                    // Orbit
+                    pivot.rotation.y = randomOffset + time * speed;
+                    // Local Rotation (Day/Night)
+                    planetGroup.rotation.y = time * (speed * 5);
+                }
+            });
+        }
+
+        // Generate specific planets
+        createPlanet({ radius: 2, distance: 30, speed: 0.8, color: 0x222222, emissive: 0xff007f, wireframe: true, orbitTilt: 0.1 }); // Inner fast hot planet
+        createPlanet({ radius: 4, distance: 55, speed: 0.3, color: 0x0044ff, emissive: 0x001155, hasRings: true, orbitTilt: -0.05 }); // Water/Gas planet with rings
+        createPlanet({ radius: 3, distance: 85, speed: 0.15, color: 0xbc13fe, wireframe: true, orbitTilt: 0.2 }); // Purple crystalline
+        createPlanet({ radius: 1.5, distance: 110, speed: 0.08, color: 0xaaaaaa, emissive: 0x00f3ff, orbitTilt: 0 }); // Far ice planet
+
+        // --- Dust Particles (Foreground) ---
+        const dustGeo = new THREE.BufferGeometry();
+        const dustCount = 1000;
+        const dustPos = new Float32Array(dustCount * 3);
+        for(let i=0; i<dustCount*3; i++) {
+            dustPos[i] = (Math.random() - 0.5) * 150;
+        }
+        dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
+        const dustMat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.2, transparent: true, opacity: 0.4 });
+        const dust = new THREE.Points(dustGeo, dustMat);
+        scene.add(dust);
+        
+        objectsToUpdate.push({
+            update: (time) => {
+                dust.rotation.y = time * 0.05;
+                dust.rotation.z = time * 0.02;
+            }
+        });
+
+        // --- Resize Handler ---
+        window.addEventListener('resize', onWindowResize, false);
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            composer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        // --- Animation Loop ---
+        const clock = new THREE.Clock();
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const elapsedTime = clock.getElapsedTime();
+
+            // Update Controls
+            controls.update();
+
+            // Update Scene Objects
+            objectsToUpdate.forEach(item => {
+                item.update(elapsedTime);
+            });
+
+            // Render via Composer for Post-Processing
+            composer.render();
+        }
+
+        // Initial setup interaction
+        controls.saveState();
+        
+        // Start Loop
+        animate();
+
+        // Handle touch events to prevent default scrolling on mobile when interacting with canvas
+        document.getElementById('canvas-container').addEventListener('touchmove', function(e) {
+            e.preventDefault();
+        }, { passive: false });
+
+    </script>
+</body>
+</html>
+```
